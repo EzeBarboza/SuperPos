@@ -1,0 +1,21 @@
+/* Tiquete de 80 mm (≈72 mm imprimibles). */
+
+/* #region Pantalla */
+.receipt { font-family: var(--mono); font-size: 13px; background: #fff; color: #000; padding: 12px; border-radius: 8px; width: 100%; max-width: 340px; margin: 0 auto; }
+.receipt p { margin: 2px 0; }
+.receipt .center { text-align: center; }
+.receipt .strong { font-weight: 700; }
+.receipt .big { font-size: 16px; }
+.receipt .small { font-size: 10px; word-break: break-all; }
+.receipt .split { display: flex; justify-content: space-between; gap: 8px; }
+.receipt hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
+/* #endregion */
+
+/* #region Impresión */
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  body * { visibility: hidden !important; }
+  .receipt, .receipt * { visibility: visible !important; }
+  .receipt { position: fixed; left: 0; top: 0; width: 72mm; max-width: none; padding: 0; border-radius: 0; }
+}
+/* #endregion */

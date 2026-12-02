@@ -1,0 +1,105 @@
+# MiniSúper POS — todo el sistema con un comando:  docker compose up -d --build
+# Redes:
+#   edge     → Caddy ↔ API (y salida a internet para CAByS)
+#   backend  → API/worker ↔ Postgres/Redis (interna: sin acceso a internet)
+#   egress   → salida del worker hacia Hacienda y SMTP
+name: minisuper-pos
+
+x-app: &app
+  build: { context: ., dockerfile: apps/api/Dockerfile }
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    NODE_ENV: ${NODE_ENV:-production}
+    DATABASE_URL: postgresql://pos_app:${DB_APP_PASSWORD}@db:5432/pos
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  # #region Entrada (HTTPS + PWA)
+  caddy:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+    networks: [edge]
+  # #endregion
+
+  # #region Aplicación
+  api:
+    <<: *app
+    networks: [edge, backend]
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    networks: [backend, egress]
+  # #endregion
+
+  # #region Datos (nunca expuestos fuera de Docker)
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pos_owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD}
+      POSTGRES_DB: pos
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos_owner -d pos"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+    # Solo para desarrollo local, descomentar:
+    # ports: ["127.0.0.1:5432:5432"]
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+    # ports: ["127.0.0.1:6379:6379"]
+  # #endregion
+
+  # #region Herramientas (docker compose --profile tools run --rm migrate)
+  migrate:
+    profiles: [tools]
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: build }
+    command: ["npm", "run", "db:migrate", "-w", "@pos/api"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://pos_owner:${DB_OWNER_PASSWORD}@db:5432/pos
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+  # #endregion
+
+networks:
+  edge:
+  backend:
+    internal: true
+  egress:
+
+volumes:
+  pg_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,78 @@
+/* Tokens de diseño: colores, tipografía, espacios. Cambiar aquí cambia toda la app. */
+
+/* #region Claro */
+:root {
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f0f0ec;
+  --border: #dcdcd5;
+  --ink: #1c1f1d;
+  --ink-2: #565d58;
+  --primary: #166534;
+  --primary-ink: #ffffff;
+  --primary-soft: #dcfce7;
+  --danger: #b42318;
+  --danger-soft: #fee4e2;
+  --warning: #9a6700;
+  --warning-soft: #fff4d6;
+  --info: #175cd3;
+  --info-soft: #e0ecff;
+  --focus: #2563eb;
+
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.06);
+  --space: 16px;
+  --tap: 48px; /* objetivo táctil mínimo */
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: light;
+}
+/* #endregion */
+
+/* #region Oscuro */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111412;
+    --surface: #1a1e1b;
+    --surface-2: #232824;
+    --border: #343b36;
+    --ink: #e9ece9;
+    --ink-2: #a3aca5;
+    --primary: #4ade80;
+    --primary-ink: #0b1f12;
+    --primary-soft: #173d25;
+    --danger: #f97066;
+    --danger-soft: #3d1a17;
+    --warning: #fbbf24;
+    --warning-soft: #3a2e10;
+    --info: #84adff;
+    --info-soft: #172a4d;
+    --focus: #84adff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #111412;
+  --surface: #1a1e1b;
+  --surface-2: #232824;
+  --border: #343b36;
+  --ink: #e9ece9;
+  --ink-2: #a3aca5;
+  --primary: #4ade80;
+  --primary-ink: #0b1f12;
+  --primary-soft: #173d25;
+  --danger: #f97066;
+  --danger-soft: #3d1a17;
+  --warning: #fbbf24;
+  --warning-soft: #3a2e10;
+  --info: #84adff;
+  --info-soft: #172a4d;
+  --focus: #84adff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+/* #endregion */

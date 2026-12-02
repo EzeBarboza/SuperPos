@@ -1,0 +1,4 @@
+# Fin de linea LF en todo el repo (los scripts .sh corren dentro de Docker/Linux).
+* text=auto eol=lf
+*.png binary
+*.ico binary

@@ -1,0 +1,465 @@
+// MiniSúper POS — modelo de datos
+// Montos: Decimal(18,5) (precisión del XML v4.4). Nunca Float para dinero.
+// Todas las tablas de negocio llevan companyId y están aisladas con
+// Row-Level Security (ver prisma/sql/security.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// #region Enums
+
+enum Role {
+  OWNER
+  ADMIN
+  CASHIER
+  STOCK
+}
+
+enum BarcodeType {
+  EAN13
+  EAN8
+  UPCA
+  CODE128
+  INTERNAL
+}
+
+enum PaymentMethod {
+  CASH        // 01 Efectivo
+  CARD        // 02 Tarjeta
+  SINPE_MOVIL // 06 SINPE Móvil (v4.4)
+  TRANSFER    // 04 Transferencia
+  OTHER       // 99 Otros
+}
+
+enum DocType {
+  TE // Tiquete electrónico
+  FE // Factura electrónica
+  NC // Nota de crédito
+  ND // Nota de débito
+}
+
+enum DocStatus {
+  PENDING
+  SENT
+  ACCEPTED
+  REJECTED
+  ERROR
+}
+
+enum StockMoveType {
+  SALE
+  PURCHASE
+  ADJUSTMENT
+  RETURN
+}
+
+enum CashMoveType {
+  IN
+  OUT
+}
+
+// #endregion
+
+// #region Empresa, sucursales y terminales
+
+model Company {
+  id              String   @id @default(uuid())
+  idType          String   @db.VarChar(2) // 01 física, 02 jurídica, 03 DIMEX, 04 NITE
+  idNumber        String   @unique @db.VarChar(12)
+  legalName       String
+  tradeName       String?
+  activityCode    String   @db.VarChar(6)
+  email           String
+  phone           String?
+  province        String?  @db.VarChar(1) // ubicación del emisor (obligatoria en el XML)
+  canton          String?  @db.VarChar(2)
+  district        String?  @db.VarChar(2)
+  address         String? // "otras señas"
+  maxDiscountPct  Decimal  @default(10) @db.Decimal(5, 2) // sobre esto pide supervisor
+  targetMarginPct Decimal  @default(25) @db.Decimal(5, 2) // para sugerir precio
+  // Credenciales de Hacienda cifradas con AES-256-GCM (MASTER_KEY + AAD por campo)
+  haciendaUserEnc String?
+  haciendaPassEnc String?
+  certP12Enc      String?
+  certPinEnc      String?
+  haciendaSetAt   DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  branches Branch[]
+  users    User[]
+}
+
+model Branch {
+  id        String     @id @default(uuid())
+  companyId String
+  company   Company    @relation(fields: [companyId], references: [id])
+  number    Int // 3 dígitos en el consecutivo
+  name      String
+  address   String?
+  terminals Terminal[]
+
+  @@unique([companyId, number])
+}
+
+model Terminal {
+  id                 String    @id @default(uuid())
+  companyId          String
+  branchId           String
+  branch             Branch    @relation(fields: [branchId], references: [id])
+  number             Int // 5 dígitos en el consecutivo
+  name               String
+  deviceTokenHash    String? // SHA-256 del token del equipo registrado
+  deviceRegisteredAt DateTime?
+
+  cashSessions CashSession[]
+  sequences    EinvoiceSequence[]
+
+  @@unique([branchId, number])
+  @@index([companyId])
+}
+
+model User {
+  id           String    @id @default(uuid())
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id])
+  name         String
+  email        String    @unique
+  passwordHash String? // Argon2id (los cajeros pueden tener solo PIN)
+  pinHash      String? // Argon2id
+  role         Role
+  mfaSecretEnc String? // TOTP cifrado
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
+  lastLoginAt  DateTime?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([companyId])
+}
+
+// #endregion
+
+// #region Catálogo
+
+model Category {
+  id        String    @id @default(uuid())
+  companyId String
+  name      String
+  products  Product[]
+
+  @@unique([companyId, name])
+}
+
+model Supplier {
+  id        String    @id @default(uuid())
+  companyId String
+  name      String
+  idNumber  String?
+  phone     String?
+  products  Product[]
+
+  @@index([companyId])
+}
+
+model Product {
+  id         String    @id @default(uuid())
+  companyId  String
+  name       String
+  cabys      String    @db.VarChar(13)
+  taxRate    Decimal   @db.Decimal(5, 2)
+  unit       String    @default("Unid")
+  plu        String?   @db.VarChar(5) // código interno para granel / balanza
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  cost       Decimal   @db.Decimal(18, 5) // último costo sin IVA
+  price      Decimal   @db.Decimal(18, 5) // precio final con IVA (góndola)
+  stock      Decimal   @default(0) @db.Decimal(18, 3) // caché; la verdad está en StockMovement
+  minStock   Decimal   @default(0) @db.Decimal(18, 3)
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  barcodes       ProductBarcode[]
+  priceHistory   PriceHistory[]
+  stockMovements StockMovement[]
+  saleLines      SaleLine[]
+
+  @@unique([companyId, plu])
+  @@index([companyId, name])
+  @@index([companyId, updatedAt])
+}
+
+model ProductBarcode {
+  id        String      @id @default(uuid())
+  companyId String
+  code      String
+  type      BarcodeType
+  productId String
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([productId])
+}
+
+// Solo inserción: el usuario de BD de la app no tiene UPDATE/DELETE aquí.
+model PriceHistory {
+  id        String   @id @default(uuid())
+  companyId String
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  oldPrice  Decimal  @db.Decimal(18, 5)
+  newPrice  Decimal  @db.Decimal(18, 5)
+  cost      Decimal  @db.Decimal(18, 5)
+  userId    String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([productId, createdAt])
+}
+
+// #endregion
+
+// #region Clientes
+
+model Customer {
+  id           String  @id @default(uuid())
+  companyId    String
+  idType       String  @db.VarChar(2)
+  idNumber     String  @db.VarChar(12)
+  name         String
+  email        String?
+  activityCode String? @db.VarChar(6)
+  sales        Sale[]
+
+  @@unique([companyId, idNumber])
+}
+
+// #endregion
+
+// #region Caja
+
+model CashSession {
+  id           String    @id @default(uuid())
+  companyId    String
+  terminalId   String
+  terminal     Terminal  @relation(fields: [terminalId], references: [id])
+  userId       String
+  openingCash  Decimal   @db.Decimal(18, 5)
+  expectedCash Decimal?  @db.Decimal(18, 5)
+  countedCash  Decimal?  @db.Decimal(18, 5)
+  difference   Decimal?  @db.Decimal(18, 5)
+  notes        String?
+  openedAt     DateTime  @default(now())
+  closedAt     DateTime?
+  closedBy     String?
+
+  sales     Sale[]
+  movements CashMovement[]
+
+  @@index([terminalId, closedAt])
+}
+
+model CashMovement {
+  id            String       @id @default(uuid())
+  companyId     String
+  cashSessionId String
+  cashSession   CashSession  @relation(fields: [cashSessionId], references: [id])
+  type          CashMoveType
+  amount        Decimal      @db.Decimal(18, 5)
+  reason        String
+  userId        String
+  createdAt     DateTime     @default(now())
+}
+
+// #endregion
+
+// #region Ventas
+
+model Sale {
+  id            String      @id // UUID generado en la caja (offline-safe, idempotente)
+  companyId     String
+  cashSessionId String
+  cashSession   CashSession @relation(fields: [cashSessionId], references: [id])
+  customerId    String?
+  customer      Customer?   @relation(fields: [customerId], references: [id])
+  userId        String
+  subtotal      Decimal     @db.Decimal(18, 5)
+  discountTotal Decimal     @db.Decimal(18, 5)
+  taxTotal      Decimal     @db.Decimal(18, 5)
+  total         Decimal     @db.Decimal(18, 5)
+  changeDue     Decimal     @default(0) @db.Decimal(18, 5)
+  offline       Boolean     @default(false)
+  supervisorId  String? // quien aprobó un descuento sobre el límite
+  soldAt        DateTime // hora de la caja (puede ser offline)
+  createdAt     DateTime    @default(now())
+
+  lines    SaleLine[]
+  payments Payment[]
+  einvoice Einvoice?
+  returns  SaleReturn[]
+
+  @@index([companyId, soldAt])
+  @@index([cashSessionId])
+}
+
+// Precio, IVA, CAByS y costo se congelan al vender.
+model SaleLine {
+  id             String   @id @default(uuid())
+  companyId      String
+  saleId         String
+  sale           Sale     @relation(fields: [saleId], references: [id])
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+  description    String
+  cabys          String   @db.VarChar(13)
+  unit           String
+  quantity       Decimal  @db.Decimal(18, 3)
+  unitPrice      Decimal  @db.Decimal(18, 5) // sin IVA
+  unitCost       Decimal  @db.Decimal(18, 5) // para utilidad
+  taxRate        Decimal  @db.Decimal(5, 2)
+  discount       Decimal  @default(0) @db.Decimal(18, 5) // con IVA incluido
+  discountCode   String?  @db.VarChar(2) // CodigoDescuento v4.4
+  discountNature String? // descripción (obligatoria con el código 99)
+  subtotal       Decimal  @db.Decimal(18, 5)
+  tax            Decimal  @db.Decimal(18, 5)
+  total          Decimal  @db.Decimal(18, 5)
+
+  returnLines SaleReturnLine[]
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  companyId String
+  saleId    String
+  sale      Sale          @relation(fields: [saleId], references: [id])
+  method    PaymentMethod
+  amount    Decimal       @db.Decimal(18, 5)
+  reference String?
+
+  @@index([saleId])
+}
+
+model SaleReturn {
+  id            String   @id @default(uuid())
+  companyId     String
+  saleId        String
+  sale          Sale     @relation(fields: [saleId], references: [id])
+  cashSessionId String
+  reason        String
+  refCode       String   @db.VarChar(2)
+  total         Decimal  @db.Decimal(18, 5)
+  userId        String
+  createdAt     DateTime @default(now())
+
+  lines    SaleReturnLine[]
+  einvoice Einvoice?
+}
+
+model SaleReturnLine {
+  id         String     @id @default(uuid())
+  companyId  String
+  returnId   String
+  saleReturn SaleReturn @relation(fields: [returnId], references: [id])
+  saleLineId String
+  saleLine   SaleLine   @relation(fields: [saleLineId], references: [id])
+  quantity   Decimal    @db.Decimal(18, 3)
+  subtotal   Decimal    @db.Decimal(18, 5)
+  tax        Decimal    @db.Decimal(18, 5)
+  total      Decimal    @db.Decimal(18, 5)
+}
+
+// #endregion
+
+// #region Facturación electrónica
+
+model Einvoice {
+  id          String      @id @default(uuid())
+  companyId   String
+  saleId      String?     @unique
+  sale        Sale?       @relation(fields: [saleId], references: [id])
+  returnId    String?     @unique
+  saleReturn  SaleReturn? @relation(fields: [returnId], references: [id])
+  type        DocType
+  clave       String      @unique @db.Char(50)
+  consecutivo String      @db.Char(20)
+  status      DocStatus   @default(PENDING)
+  signedXml   String?
+  responseXml String? // respuesta firmada de Hacienda (XAdES-XL)
+  errorDetail String?
+  attempts    Int         @default(0)
+  refClave    String?     @db.Char(50) // comprobante de referencia (NC/ND o sustituido)
+  refCode     String?     @db.VarChar(2) // código de referencia (Nota 9, anexos nov. 2026)
+  refDocType  String?     @db.VarChar(2) // tipo del documento referenciado (Nota 10)
+  // Comprobante rechazado: se desliga de la venta (saleId = null) y queda aquí
+  // como historial; la venta pasa a apuntar al sustituto (código 16).
+  originSaleId String?
+  emailedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([companyId, status])
+  @@index([originSaleId])
+}
+
+model EinvoiceSequence {
+  id         String   @id @default(uuid())
+  companyId  String
+  terminalId String
+  terminal   Terminal @relation(fields: [terminalId], references: [id])
+  type       DocType
+  last       Int      @default(0)
+
+  @@unique([terminalId, type])
+}
+
+// #endregion
+
+// #region Inventario y auditoría
+
+// Solo inserción. El stock del producto se puede recalcular desde aquí.
+model StockMovement {
+  id        String        @id @default(uuid())
+  companyId String
+  productId String
+  product   Product       @relation(fields: [productId], references: [id])
+  type      StockMoveType
+  quantity  Decimal       @db.Decimal(18, 3) // negativo = salida
+  unitCost  Decimal?      @db.Decimal(18, 5)
+  reference String?
+  reason    String?
+  userId    String
+  createdAt DateTime      @default(now())
+
+  @@index([productId, createdAt])
+}
+
+// Solo inserción; no editable desde la app.
+model AuditLog {
+  id        String   @id @default(uuid())
+  companyId String
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+// #endregion

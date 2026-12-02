@@ -1,0 +1,45 @@
+/* Pantalla de caja. */
+
+/* #region Estructura */
+.pos { display: grid; grid-template-columns: 1fr 340px; gap: 16px; padding: 16px; height: calc(100vh - 60px); }
+.pos-cart { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
+.pos-side { display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
+@media (max-width: 960px) {
+  .pos { grid-template-columns: 1fr; height: auto; }
+}
+/* #endregion */
+
+/* #region Escaneo */
+.pos-scan { display: flex; gap: 8px; position: sticky; top: 0; background: var(--surface); padding-bottom: 4px; }
+.pos-scan input { font-size: 1.3rem; min-height: 60px; }
+.pos-results { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+/* #endregion */
+
+/* #region Carrito */
+.pos-table td { padding: 8px 6px; }
+.pos-table tr[aria-invalid] { background: var(--danger-soft); }
+.pos-table .error { color: var(--danger); font-size: 0.85rem; }
+.qty { display: inline-flex; align-items: center; gap: 4px; }
+.qty input { width: 72px; min-height: 36px; text-align: center; padding: 0 4px; }
+/* #endregion */
+
+/* #region Totales */
+.pos-total { display: grid; gap: 4px; padding: 16px; border-radius: var(--radius); background: var(--primary-soft); color: var(--primary); }
+.pos-total span:first-child { font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.85rem; }
+.pos-total .num { font-size: 2.6rem; font-weight: 800; text-align: left; line-height: 1.1; }
+.pos-breakdown { display: grid; gap: 6px; margin: 0; }
+.pos-breakdown div { display: flex; justify-content: space-between; }
+.pos-breakdown dt { color: var(--ink-2); }
+.pos-breakdown dd { margin: 0; }
+.pos-customer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
+.pos-change { font-size: 1.6rem; font-weight: 800; text-align: center; padding: 12px; border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); }
+/* #endregion */
+
+/* #region Cobro */
+.pay-methods { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.pay-summary { display: flex; justify-content: flex-end; }
+.pay-summary div { display: grid; text-align: right; }
+.pay-summary span:first-child { color: var(--ink-2); font-weight: 600; }
+.pay-missing { font-size: 2rem; font-weight: 800; color: var(--danger); }
+.pay-change { font-size: 2rem; font-weight: 800; color: var(--primary); }
+/* #endregion */
