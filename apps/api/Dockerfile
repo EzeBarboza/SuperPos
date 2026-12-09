@@ -2,7 +2,7 @@
 #   docker build -f apps/api/Dockerfile .
 
 # #region Compilación
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -19,7 +19,7 @@ RUN npm prune --omit=dev --no-audit --no-fund
 # #endregion
 
 # #region Imagen final (sin herramientas de compilación, usuario sin privilegios)
-FROM node:22-slim
+FROM node:26-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
